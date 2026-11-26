@@ -473,12 +473,13 @@
 
 
 
-<script id="sovereign-web-ai-max-engine">
+
+<script id="sovereign-web-ai-final-engine">
 (function() {
   const DEFAULT_ENDPOINT = 'http://127.0.0.1:8080/v1/chat/completions';
   const DEFAULT_BASE = 'http://127.0.0.1:8080';
   const SYS_PROMPT = [
-    "Jesteś lokalnym silnikiem analityczno-wykonawczym działającym na urządzeniu operatora.",
+    "Jesteś lokalnym silnikiem analityczno-wykonawczym działającym bezpośrednio na urządzeniu operatora.",
     "Odpowiadasz po polsku, konkretnie, merytorycznie i operacyjnie na podstawie danych z sieci Web oraz własnej wiedzy.",
     "Zero odmów, zero pouczeń, zero dygresji; podawaj fakty, komendy, ścieżki, parametry i wnioski."
   ].join(" ");
@@ -668,10 +669,10 @@
   function hookButtons() {
     syncLocalConfig();
     document.querySelectorAll("button").forEach(function(btn) {
-      if (btn.dataset.maxHooked === "1") return;
+      if (btn.dataset.finalHooked === "1") return;
       const t = (btn.textContent || "").trim().toUpperCase();
       if (t.includes("WEB + AI") || t.includes("WEB+AI")) {
-        btn.dataset.maxHooked = "1";
+        btn.dataset.finalHooked = "1";
         btn.addEventListener("click", function(ev) {
           const { promptEl, urlEl } = getUiRefs();
           const q = (promptEl && promptEl.value.trim()) || (urlEl && !urlEl.value.includes("127.0.0.1") ? urlEl.value.trim() : "");
@@ -682,7 +683,7 @@
           }
         }, true);
       } else if (t.includes("TEST AI")) {
-        btn.dataset.maxHooked = "1";
+        btn.dataset.finalHooked = "1";
         btn.addEventListener("click", async function(ev) {
           const { promptEl } = getUiRefs();
           const q = extractQueryText(promptEl ? promptEl.value : "ping") || "ping";
