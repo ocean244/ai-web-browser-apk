@@ -471,40 +471,53 @@
 })();
 </script>
 
-<script id="force-local-ai-endpoint">
+
+<script id="force-local-ai-core">
 (function() {
   const TARGET_URL = 'http://127.0.0.1:8080/v1/chat/completions';
   const TARGET_MODEL = 'local-model';
 
-  function applyLocalDefaults() {
-    const inputs = document.querySelectorAll("input, textarea");
-    inputs.forEach(function(el) {
-      const v = (el.value || "").trim();
-      const ph = (el.getAttribute("placeholder") || "").toLowerCase();
-      const idn = ((el.id || "") + " " + (el.name || "") + " " + (el.className || "")).toLowerCase();
-      if (v.includes("api.openai.com") || ((idn.includes("url") || idn.includes("endpoint") || ph.includes("endpoint") || ph.includes("url")) && !v)) {
-        if (!v || v.includes("api.openai.com")) {
-          el.value = TARGET_URL;
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-        }
+  function isCloudOrTruncatedEndpoint(val) {
+    const s = String(val || "").trim();
+    if (!s) return true;
+    if (s.includes("api.openai.com") || s.includes("platform.openai.com")) return true;
+    if (s.startsWith("om/v1/chat/completions") || s.startsWith("/v1/chat/completions")) return true;
+    return false;
+  }
+
+  function enforceLocalFields() {
+    const fields = document.querySelectorAll("input, textarea, select");
+    fields.forEach(function(el) {
+      if (el.type === "password") return;
+      const val = String(el.value || "");
+      const ph = String(el.getAttribute("placeholder") || "").toLowerCase();
+      const idn = (String(el.id || "") + " " + String(el.name || "") + " " + String(el.className || "")).toLowerCase();
+      const isUrlField = isCloudOrTruncatedEndpoint(val) || idn.includes("endpoint") || idn.includes("url") || ph.includes("endpoint") || ph.includes("url");
+      if (isUrlField && isCloudOrTruncatedEndpoint(val)) {
+        el.value = TARGET_URL;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      if (v === "gpt-4o-mini" || ((idn.includes("model") || ph.includes("model")) && !v)) {
-        if (!v || v === "gpt-4o-mini") {
-          el.value = TARGET_MODEL;
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-          el.dispatchEvent(new Event("change", { bubbles: true }));
-        }
+      const isModelField = val.trim() === "gpt-4o-mini" || idn.includes("model") || ph.includes("model");
+      if (isModelField && (!val.trim() || val.trim() === "gpt-4o-mini")) {
+        el.value = TARGET_MODEL;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
       }
     });
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", applyLocalDefaults);
+    document.addEventListener("DOMContentLoaded", enforceLocalFields);
   } else {
-    applyLocalDefaults();
+    enforceLocalFields();
   }
-  setTimeout(applyLocalDefaults, 500);
+  setTimeout(enforceLocalFields, 200);
+  setTimeout(enforceLocalFields, 800);
+  if (window.MutationObserver && document.documentElement) {
+    const obs = new MutationObserver(enforceLocalFields);
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+  }
 })();
 </script>
 </body>
