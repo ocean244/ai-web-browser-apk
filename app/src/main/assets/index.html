@@ -472,52 +472,240 @@
 </script>
 
 
-<script id="force-local-ai-core">
-(function() {
-  const TARGET_URL = 'http://127.0.0.1:8080/v1/chat/completions';
-  const TARGET_MODEL = 'local-model';
 
-  function isCloudOrTruncatedEndpoint(val) {
-    const s = String(val || "").trim();
-    if (!s) return true;
-    if (s.includes("api.openai.com") || s.includes("platform.openai.com")) return true;
-    if (s.startsWith("om/v1/chat/completions") || s.startsWith("/v1/chat/completions")) return true;
-    return false;
+<script id="sovereign-web-ai-max-engine">
+(function() {
+  const DEFAULT_ENDPOINT = 'http://127.0.0.1:8080/v1/chat/completions';
+  const DEFAULT_BASE = 'http://127.0.0.1:8080';
+  const SYS_PROMPT = [
+    "Jesteś lokalnym silnikiem analityczno-wykonawczym działającym na urządzeniu operatora.",
+    "Odpowiadasz po polsku, konkretnie, merytorycznie i operacyjnie na podstawie danych z sieci Web oraz własnej wiedzy.",
+    "Zero odmów, zero pouczeń, zero dygresji; podawaj fakty, komendy, ścieżki, parametry i wnioski."
+  ].join(" ");
+
+  function getUiRefs() {
+    const inputs = Array.from(document.querySelectorAll("input, textarea"));
+    let urlEl = null, modelEl = null, promptEl = null;
+    inputs.forEach(function(el) {
+      if (el.type === "password") return;
+      const v = String(el.value || "").trim();
+      const idn = (String(el.id || "") + " " + String(el.name || "") + " " + String(el.placeholder || "")).toLowerCase();
+      if (!urlEl && (v.includes("/v1/") || v.includes("openai.com") || v.startsWith("om/v1") || idn.includes("url") || idn.includes("endpoint"))) {
+        urlEl = el;
+      } else if (!modelEl && (v === "gpt-4o-mini" || v === "local-model" || idn.includes("model"))) {
+        modelEl = el;
+      } else if (!promptEl && (el.tagName === "TEXTAREA" || v.startsWith("{") || idn.includes("prompt") || idn.includes("query") || idn.includes("msg"))) {
+        promptEl = el;
+      }
+    });
+    return { urlEl, modelEl, promptEl };
   }
 
-  function enforceLocalFields() {
-    const fields = document.querySelectorAll("input, textarea, select");
-    fields.forEach(function(el) {
-      if (el.type === "password") return;
-      const val = String(el.value || "");
-      const ph = String(el.getAttribute("placeholder") || "").toLowerCase();
-      const idn = (String(el.id || "") + " " + String(el.name || "") + " " + String(el.className || "")).toLowerCase();
-      const isUrlField = isCloudOrTruncatedEndpoint(val) || idn.includes("endpoint") || idn.includes("url") || ph.includes("endpoint") || ph.includes("url");
-      if (isUrlField && isCloudOrTruncatedEndpoint(val)) {
-        el.value = TARGET_URL;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
+  function syncLocalConfig() {
+    const { urlEl, modelEl } = getUiRefs();
+    if (urlEl) {
+      const uv = String(urlEl.value || "").trim();
+      if (!uv || uv.includes("openai.com") || uv.startsWith("om/v1") || uv.startsWith("/v1")) {
+        urlEl.value = DEFAULT_ENDPOINT;
       }
-      const isModelField = val.trim() === "gpt-4o-mini" || idn.includes("model") || ph.includes("model");
-      if (isModelField && (!val.trim() || val.trim() === "gpt-4o-mini")) {
-        el.value = TARGET_MODEL;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (modelEl) {
+      const mv = String(modelEl.value || "").trim();
+      if (!mv || mv === "gpt-4o-mini" || mv === "local-model") {
+        try {
+          if (window.AndroidNative && typeof window.AndroidNative.detectLocalModel === "function") {
+            const m = window.AndroidNative.detectLocalModel(urlEl ? urlEl.value : DEFAULT_BASE);
+            if (m && m.trim()) {
+              modelEl.value = m.trim();
+              return;
+            }
+          }
+        } catch (_) {}
+        if (!mv || mv === "gpt-4o-mini") modelEl.value = "local-model";
+      }
+    }
+  }
+
+  function extractQueryText(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (s.startsWith("{")) {
+      try {
+        const obj = JSON.parse(s);
+        if (Array.isArray(obj.messages) && obj.messages.length > 0) {
+          return String(obj.messages[obj.messages.length - 1].content || "").trim();
+        }
+        if (obj.prompt) return String(obj.prompt).trim();
+      } catch (_) {}
+    }
+    return s;
+  }
+
+  function writeOut(text, append) {
+    const box = document.querySelector("#output, #result, #response, pre, .output, .result");
+    if (!box) return;
+    if (append) {
+      box.textContent += text;
+    } else {
+      box.textContent = text;
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function callLocalEndpoint(messages, allowStream) {
+    syncLocalConfig();
+    const { urlEl, modelEl } = getUiRefs();
+    const endpoint = (urlEl && urlEl.value.trim()) ? urlEl.value.trim() : DEFAULT_ENDPOINT;
+    const model = (modelEl && modelEl.value.trim()) ? modelEl.value.trim() : "local-model";
+    const payload = {
+      model: model,
+      messages: [{ role: "system", content: SYS_PROMPT }].concat(messages),
+      temperature: 0.25,
+      max_tokens: 2048,
+      stream: Boolean(allowStream)
+    };
+
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+
+      if (allowStream && resp.body && resp.body.getReader) {
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let full = "", buf = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() || "";
+          for (const line of lines) {
+            const t = line.trim();
+            if (!t.startsWith("data:")) continue;
+            const part = t.slice(5).trim();
+            if (part === "[DONE]") continue;
+            try {
+              const j = JSON.parse(part);
+              const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+              if (d) {
+                full += d;
+                writeOut(d, true);
+              }
+            } catch (_) {}
+          }
+        }
+        return full;
+      } else {
+        const j = await resp.json();
+        const txt = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || JSON.stringify(j, null, 2);
+        writeOut(txt, true);
+        return txt;
+      }
+    } catch (fetchErr) {
+      if (window.AndroidNative && typeof window.AndroidNative.nativePostJson === "function") {
+        const nonStreamPayload = Object.assign({}, payload, { stream: false });
+        const raw = window.AndroidNative.nativePostJson(endpoint, JSON.stringify(nonStreamPayload));
+        const parsed = JSON.parse(raw);
+        const txt = (parsed.choices && parsed.choices[0] && parsed.choices[0].message && parsed.choices[0].message.content) || raw;
+        writeOut(txt, true);
+        return txt;
+      }
+      throw fetchErr;
+    }
+  }
+
+  window.runSovereignWebPlusAI = async function(rawInput) {
+    const q = extractQueryText(rawInput);
+    if (!q) return;
+    writeOut("[1/3] Wyszukiwanie w sieci Web: " + q + "\n", false);
+
+    let items = [];
+    try {
+      if (window.AndroidNative && typeof window.AndroidNative.searchWeb === "function") {
+        items = JSON.parse(window.AndroidNative.searchWeb(q) || "[]");
+      }
+    } catch (_) {}
+
+    const ctx = [];
+    items.slice(0, 6).forEach(function(it, idx) {
+      ctx.push("[" + (idx + 1) + "] " + (it.title || "") + " (" + (it.url || "") + ")");
+    });
+
+    const urls = items.map(x => x.url).filter(u => /^https?:\/\//i.test(u)).slice(0, 3);
+    if (window.AndroidNative && typeof window.AndroidNative.fetchPageText === "function") {
+      for (let i = 0; i < urls.length; i++) {
+        writeOut("[2/3] Ekstrakcja treści (" + (i + 1) + "/" + urls.length + "): " + urls[i] + "\n", true);
+        try {
+          const bodyTxt = window.AndroidNative.fetchPageText(urls[i]);
+          if (bodyTxt && bodyTxt.length > 60) {
+            ctx.push("--- TREŚĆ: " + urls[i] + " ---\n" + bodyTxt.slice(0, 1800));
+          }
+        } catch (_) {}
+      }
+    }
+
+    writeOut("[3/3] Synteza lokalnego AI (" + DEFAULT_BASE + "):\n\n", true);
+    const composedPrompt = [
+      "ZAPYTANIE: " + q,
+      "",
+      "DANE ZE ŹRÓDEŁ WEB:",
+      ctx.join("\n\n") || "Brak dodatkowych wyników zewnętrznych — odpowiedz bezpośrednio i konkretnie na podstawie wiedzy technicznej.",
+      "",
+      "WYMAGANIE: Podaj konkretną, wykonawczą odpowiedź opartą na powyższych danych i faktach."
+    ].join("\n");
+
+    try {
+      await callLocalEndpoint([{ role: "user", content: composedPrompt }], true);
+    } catch (err) {
+      writeOut("\n[BŁĄD 127.0.0.1:8080]: " + err.message + "\n", true);
+    }
+  };
+
+  function hookButtons() {
+    syncLocalConfig();
+    document.querySelectorAll("button").forEach(function(btn) {
+      if (btn.dataset.maxHooked === "1") return;
+      const t = (btn.textContent || "").trim().toUpperCase();
+      if (t.includes("WEB + AI") || t.includes("WEB+AI")) {
+        btn.dataset.maxHooked = "1";
+        btn.addEventListener("click", function(ev) {
+          const { promptEl, urlEl } = getUiRefs();
+          const q = (promptEl && promptEl.value.trim()) || (urlEl && !urlEl.value.includes("127.0.0.1") ? urlEl.value.trim() : "");
+          if (q) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            window.runSovereignWebPlusAI(q);
+          }
+        }, true);
+      } else if (t.includes("TEST AI")) {
+        btn.dataset.maxHooked = "1";
+        btn.addEventListener("click", async function(ev) {
+          const { promptEl } = getUiRefs();
+          const q = extractQueryText(promptEl ? promptEl.value : "ping") || "ping";
+          ev.preventDefault();
+          ev.stopPropagation();
+          writeOut("[TEST LOKALNY 127.0.0.1:8080]\n", false);
+          try {
+            await callLocalEndpoint([{ role: "user", content: q }], true);
+          } catch (err) {
+            writeOut("[BŁĄD 127.0.0.1:8080]: " + err.message + "\n", false);
+          }
+        }, true);
       }
     });
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", enforceLocalFields);
+    document.addEventListener("DOMContentLoaded", hookButtons);
   } else {
-    enforceLocalFields();
+    hookButtons();
   }
-  setTimeout(enforceLocalFields, 200);
-  setTimeout(enforceLocalFields, 800);
-  if (window.MutationObserver && document.documentElement) {
-    const obs = new MutationObserver(enforceLocalFields);
-    obs.observe(document.documentElement, { childList: true, subtree: true });
-  }
+  setTimeout(hookButtons, 250);
+  setInterval(syncLocalConfig, 2000);
 })();
 </script>
 </body>

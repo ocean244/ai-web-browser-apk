@@ -186,6 +186,69 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+
+        @JavascriptInterface
+        fun detectLocalModel(baseUrl: String): String {
+            return try {
+                val cleanBase = baseUrl.trim().ifBlank { "http://127.0.0.1:8080" }.substringBefore("/v1")
+                val conn = (URL("$cleanBase/v1/models").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val arr = JSONObject(body).optJSONArray("data")
+                if (arr != null && arr.length() > 0) {
+                    arr.getJSONObject(0).optString("id").ifBlank { "local-model" }
+                } else {
+                    "local-model"
+                }
+            } catch (_: Exception) {
+                "local-model"
+            }
+        }
+
+        @JavascriptInterface
+        fun fetchPageText(targetUrl: String): String {
+            return try {
+                val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 16; SM-S928B) AppleWebKit/537.36")
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                val html = conn.inputStream.bufferedReader().use { it.readText() }
+                html.replace(Regex("<script[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("<style[^>]*>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("<[^>]+>"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .take(5000)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun nativePostJson(endpointUrl: String, jsonBody: String): String {
+            return try {
+                val target = endpointUrl.trim().ifBlank { "http://127.0.0.1:8080/v1/chat/completions" }
+                val conn = (URL(target).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 15000
+                    readTimeout = 60000
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                conn.outputStream.use { os -> os.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+                stream.bufferedReader().use { it.readText() }
+            } catch (e: Exception) {
+                "{\"error\":\"" + (e.message ?: "nativePostJson error") + "\"}"
+            }
+        }
+
         @JavascriptInterface
         fun searchWeb(query: String): String {
             return try {
