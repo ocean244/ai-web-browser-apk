@@ -470,5 +470,41 @@
   setInterval(bindDirectSearch, 1500);
 })();
 </script>
+<script id="force-local-ai-endpoint">
+(function() {
+  const TARGET_URL = 'http://127.0.0.1:8080/v1/chat/completions';
+  const TARGET_MODEL = 'local-model';
+
+  function applyLocalDefaults() {
+    const inputs = document.querySelectorAll("input, textarea");
+    inputs.forEach(function(el) {
+      const v = (el.value || "").trim();
+      const ph = (el.getAttribute("placeholder") || "").toLowerCase();
+      const idn = ((el.id || "") + " " + (el.name || "") + " " + (el.className || "")).toLowerCase();
+      if (v.includes("api.openai.com") || ((idn.includes("url") || idn.includes("endpoint") || ph.includes("endpoint") || ph.includes("url")) && !v)) {
+        if (!v || v.includes("api.openai.com")) {
+          el.value = TARGET_URL;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }
+      if (v === "gpt-4o-mini" || ((idn.includes("model") || ph.includes("model")) && !v)) {
+        if (!v || v === "gpt-4o-mini") {
+          el.value = TARGET_MODEL;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applyLocalDefaults);
+  } else {
+    applyLocalDefaults();
+  }
+  setTimeout(applyLocalDefaults, 500);
+})();
+</script>
 </body>
 </html>
