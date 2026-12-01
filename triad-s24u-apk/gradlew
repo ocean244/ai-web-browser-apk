@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+GRADLE_VER="8.9"
+DIST_ZIP="${HOME}/.gradle/wrapper/dists/gradle-${GRADLE_VER}-bin.zip"
+UNPACK_DIR="${HOME}/.gradle/wrapper/dists/gradle-${GRADLE_VER}-bin"
+
+mkdir -p "$(dirname "$DIST_ZIP")" "$UNPACK_DIR"
+if [ ! -f "$DIST_ZIP" ]; then
+  curl -fL --retry 5 --retry-delay 2 "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o "$DIST_ZIP"
+fi
+
+GRADLE_BIN="$(find "$UNPACK_DIR" -type f -name gradle -perm -u+x 2>/dev/null | head -n 1 || true)"
+if [ -z "$GRADLE_BIN" ]; then
+  unzip -q -o "$DIST_ZIP" -d "$UNPACK_DIR"
+  GRADLE_BIN="$(find "$UNPACK_DIR" -type f -name gradle -perm -u+x 2>/dev/null | head -n 1 || true)"
+fi
+
+if [ -n "$GRADLE_BIN" ]; then
+  exec "$GRADLE_BIN" "$@"
+fi
+exec gradle "$@"

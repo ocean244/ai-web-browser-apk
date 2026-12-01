@@ -1,0 +1,83 @@
+name: Build Triad S24U APK
+
+on:
+  push:
+    branches: [ "main", "triad-s24u-apk-build" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: triad-s24u-apk
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Prepare Android SDK 35 deterministically
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT/licenses"
+          printf "8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n" > "$SDK_ROOT/licenses/android-sdk-license"
+          printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-preview-license"
+
+          SDKMANAGER="$(find "$SDK_ROOT" -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            TMP_CMD="/tmp/cmdline-tools"
+            mkdir -p "$TMP_CMD"
+            curl -fL --retry 4 --retry-delay 2 "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdtools.zip
+            unzip -q -o /tmp/cmdtools.zip -d "$TMP_CMD"
+            mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+            mv "$TMP_CMD"/cmdline-tools/* "$SDK_ROOT/cmdline-tools/latest/"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          printf "sdk.dir=%s\n" "$SDK_ROOT" > local.properties
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug & Release APK
+        run: ./gradlew assembleDebug assembleRelease --no-daemon
+
+      - name: Collect APK artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp -f app/build/outputs/apk/debug/app-debug.apk dist/TriadS24U-SM-S928B-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp -f app/build/outputs/apk/release/app-release-unsigned.apk dist/TriadS24U-SM-S928B-release-unsigned.apk
+          elif [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp -f app/build/outputs/apk/release/app-release.apk dist/TriadS24U-SM-S928B-release.apk
+          fi
+          ls -lh dist/
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+
+      - name: Upload APK workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TriadS24U-SM-S928B-APK
+          path: triad-s24u-apk/dist/*
+
+      - name: Publish GitHub Release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: triad-s24u-v1.0.0
+          name: Triad S24U APK (SM-S928B)
+          files: triad-s24u-apk/dist/*
+          make_latest: false
